@@ -45,7 +45,8 @@ h1{font-size:clamp(34px,10.5vw,52px);line-height:1.04;font-weight:800;letter-spa
 #done{width:100%;min-height:60px;border:0;border-radius:30px;background:var(--ink);color:var(--land);font-size:21px;font-weight:700}
 #done:active{transform:scale(.98)}
 #lifts{width:100%;min-height:50px;border:2px solid var(--ink);border-radius:26px;background:none;font-weight:700;margin-bottom:10px}
-#skip{display:block;margin:2px auto 0;background:none;border:0;padding:0 20px;font-size:16px}
+.foot{display:flex;justify-content:space-between;margin-top:2px}
+.foot button{background:none;border:0;padding:0 12px;font-size:16px}
 .gone{visibility:hidden}
 #chores{margin:0 0 14px}
 #chores h2{font-size:18px}
@@ -73,7 +74,7 @@ h1{font-size:clamp(34px,10.5vw,52px);line-height:1.04;font-weight:800;letter-spa
       <form id="add"><input id="newchore" aria-label="New chore for tomorrow" placeholder="Add a chore" autocomplete="off" maxlength="120"><button>Add</button></form></div>
     <button id="lifts" hidden>Show exercises</button>
     <button id="done">Done</button>
-    <button id="skip">Not today</button>
+    <div class="foot"><button id="back">Back</button><button id="skip">Not today</button></div>
   </section>
 </main>
 
@@ -114,6 +115,7 @@ dialog .en{display:block;width:100%;text-align:start;border:0;border-top:1px sol
   <div id="rate" role="group" aria-labelledby="rl"></div>
   <textarea id="thought" aria-label="Your note" placeholder="What did you do, and where did you leave off?"></textarea>
   <button class="main" id="nsave">Save</button>
+  <button id="nback">I’m not done yet, go back</button>
   <button id="ndel" hidden>Delete this entry</button>
 </dialog>
 
@@ -136,7 +138,6 @@ dialog .en{display:block;width:100%;text-align:start;border:0;border-top:1px sol
   <h2 id="sh">Settings</h2>
   <label for="soc">Thursday soccer <select id="soc"></select></label>
   <label for="week">Gym program <select id="week"><option value="1">Week 1</option><option value="5">Week 5</option></select></label>
-  <button id="undo">Undo last tap</button>
   <button id="backup">Back up my notes</button>
   <button id="restore">Restore a backup</button>
   <input type="file" id="file" accept=".json,application/json" hidden aria-label="Backup file">
@@ -285,7 +286,7 @@ const save=(k,v)=>{mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch{
 let cfg={soccer:T(19),week:5,...load(C)}, log=load(J)||[], chores=load(H)||{};
 const keyOf=d=>`${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
 const clock=()=>{const d=new Date();return{d,key:keyOf(d),tom:keyOf(new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)),now:d.getHours()*60+d.getMinutes(),dow:d.getDay(),n:Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)}};
-const fresh=key=>({key,done:{},cur:null,meal:null,brk:null,pull:null,next:null,up:false,back:null,ex:{},lastAt:null,note:null});
+const fresh=key=>({key,done:{},cur:null,meal:null,brk:null,pull:null,next:null,up:false,ex:{},note:null,hist:[],redo:{}});
 let s=load(K), shown=null, sig='';
 const say=m=>{m=(m+1440)%1440;const h=Math.floor(m/60);return`${h%12||12}:${String(m%60).padStart(2,'0')}`};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
@@ -305,7 +306,7 @@ function carry(to,test){                      // anything still open moves on qu
 function draw(){
   const c=clock();
   if(!s||s.key!==c.key){s=fresh(c.key);carry(c.key,k=>dayNo(k)<dayNo(c.key))}
-  else if(!s.ex||!('note'in s))s={...fresh(c.key),...s};
+  else if(!s.hist)s={...fresh(c.key),...s};
   const v=shown=pick(c.now,c.dow,s,cfg);
   if(v.id!==s.cur?.id||(v.start??s.cur?.start)!==s.cur?.start){s.cur={id:v.id,start:v.start??c.now,len:v.end-(v.start??c.now)};if(v.id==='plan')carry(c.tom,k=>k===c.key)}
   save(K,s);
@@ -331,7 +332,7 @@ function draw(){
   const p=v.id==='sleep'?((c.now-BED+1440)%1440)/480:Math.min(1,Math.max(0,(c.now-s.cur.start)/Math.max(1,v.end-s.cur.start)));
   const g=v.a+p.toFixed(3); if(g!==sig){sig=g;$('art').innerHTML=ART[v.a](p)}
   document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.body).getPropertyValue('--bg').trim();
-  $('undo').disabled=!s.back; $('undo').style.opacity=s.back?1:.45;
+  $('back').classList.toggle('gone',!canBack(c.now));
 }
 
 let csig='';
@@ -353,10 +354,10 @@ $('add').onsubmit=e=>{e.preventDefault();addChore()};
 
 function advance(finished){
   draw();                                     // settle on what is really on screen first
-  const c=clock(), v=shown, {back,...before}=s;
+  const c=clock(), v=shown;
   if($('done').hidden&&finished)return;
   if(v.id==='plan'||(v.id==='free'&&!v.dawn))addChore();                // keep a chore typed but not yet added
-  s.back=JSON.parse(JSON.stringify(before)); s.lastAt=null; let entry=null;
+  const step={id:v.id,done:{...s.done},cur:s.cur,meal:s.meal,brk:s.brk,pull:s.pull,up:s.up,at:null}; s.hist.push(step); let entry=null;
   if(v.id==='sleep')s.up=true;
   else if(v.id==='free')s.pull=s.next;
   else{
@@ -365,12 +366,31 @@ function advance(finished){
     if(finished&&v.brk)s.brk=c.now;
     s.pull=null;
     if(finished&&!['plan','wind'].includes(v.id)){
-      entry={at:Date.now(),key:c.key,id:v.id,t:v.t,sub:v.sub,r:0,x:''};
-      log.push(entry);save(J,log);s.lastAt=s.note=entry.at;
+      entry={at:Date.now(),key:c.key,id:v.id,t:v.t,sub:v.sub,r:0,x:'',...s.redo[v.id]};delete s.redo[v.id];
+      log.push(entry);save(J,log);step.at=s.note=entry.at;
     }
   }
   s.cur=null; draw(); if(entry)openNote(entry,false);
 }
+/* Back: reverse the last tap, as far back as this morning. Offered only when that card can still be shown now. */
+function canBack(now){
+  const b=s.hist.at(-1), dow=clock().dow, on=dow===4&&now>=cfg.soccer&&now<cfg.soccer+SOCCER; if(!b||now>=BED)return false;
+  if(b.id==='sleep')return now<UP;
+  if(now<UP&&!s.up)return false;
+  if(b.id==='soccer')return on;
+  if(on&&!s.done.soccer)return false;
+  if(b.id==='plan')return now>=PLAN&&now<WIND+15;
+  return b.id==='wind'||(now<PLAN&&!s.done.plan);
+}
+function goBack(){
+  const c=clock(); if(!canBack(c.now)){draw();return}
+  const from=shown.id, {id,at,...was}=s.hist.pop(), e=at&&log.find(x=>x.at===at);
+  if(e){if(e.r||e.x)s.redo[id]={r:e.r,x:e.x};log=log.filter(x=>x!==e);save(J,log)}   // what you wrote returns with the next Done
+  Object.assign(s,was,{note:null});
+  if(s.cur&&c.now>=s.cur.start+s.cur.len)s.cur={...s.cur,start:c.now};                // its time has passed: start it afresh
+  draw(); if(id==='free'&&shown.id===from)goBack();                                    // free time already over: go one further
+}
+$('back').onclick=goBack;
 $('done').onclick=()=>{const seen=$('title').textContent;draw();if($('title').textContent===seen)advance(true)};
 $('skip').onclick=()=>advance(false);
 
@@ -379,11 +399,12 @@ let editing=null;
 function stars(){$('rate').replaceChildren(...[1,2,3,4,5].map(n=>{const b=el('button',n,n<=editing.r?'on':'');b.type='button';b.setAttribute('aria-pressed',n===editing.r);b.setAttribute('aria-label',`${n} out of 5`);b.onclick=()=>{editing.r=editing.r===n?0:n;save(J,log);stars();$('rate').children[n-1].focus();label()};return b}))}
 const label=()=>$('nsave').textContent=editing.r||editing.x?'Save':'Continue without a note';
 function openNote(e,old){
-  editing=e;$('nh').textContent=e.sub?`${e.t}: ${e.sub.toLowerCase()}`:e.t;$('thought').value=e.x;$('ndel').hidden=!old;stars();label();$('note').showModal();
+  editing=e;$('nh').textContent=e.sub?`${e.t}: ${e.sub.toLowerCase()}`:e.t;$('thought').value=e.x;$('ndel').hidden=!old;$('nback').hidden=old;stars();label();$('note').showModal();
 }
 $('thought').oninput=e=>{editing.x=e.target.value;save(J,log);label()};
 $('nsave').onclick=()=>$('note').close();
 $('note').onclose=()=>{editing.x=editing.x.trim();save(J,log);s.note=null;save(K,s);if($('jr').open)journal();draw()};
+$('nback').onclick=()=>{goBack();$('note').close()};
 $('ndel').onclick=()=>{log=log.filter(e=>e!==editing);save(J,log);$('note').close()};
 
 /* ---------- Journal ---------- */
@@ -429,7 +450,6 @@ $('open').onclick=()=>{$('soc').value=cfg.soccer;$('week').value=cfg.week;$('msg
 $('close').onclick=()=>$('set').close();
 $('soc').onchange=e=>{cfg.soccer=+e.target.value;save(C,cfg);s.cur=null;draw()};
 $('week').onchange=e=>{cfg.week=+e.target.value;save(C,cfg);s.ex={};draw()};
-$('undo').onclick=()=>{if(s.back){if(s.lastAt){log=log.filter(e=>e.at!==s.lastAt);save(J,log)}s={...s.back,back:null,note:null};draw();$('set').close()}};
 const fmtQ=(q,n)=>q===''?'':`${(q*n).toLocaleString('en-US')} `;
 $('lifts').onclick=()=>{
   const v=shown, rec=RECIPES[v.rec], n=v.days||1;
