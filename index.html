@@ -107,6 +107,7 @@ input::placeholder,textarea::placeholder{color:rgb(255 255 255/.72)}
     <svg id="lip" viewBox="0 0 390 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12Q195 -6 390 12V20H0z"/></svg>
   </div>
   <div class="top">
+    <button id="popen" aria-label="Plan"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button>
     <button id="jopen" aria-label="Journal"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg></button>
     <button id="open" aria-label="Menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button>
   </div>
@@ -157,6 +158,24 @@ dialog p{font-size:16px;color:rgb(255 255 255/.82)}
 .set select{height:44px;border:0;border-radius:14px;background:rgb(255 255 255/.14);padding:0 12px;font-size:17px;max-width:58%}
 .set option{color:#111;background:#fff}
 #jr{height:92dvh}
+/* The plan: look only. */
+#pl{height:92dvh}
+.seg{display:flex;margin:12px 0 6px;padding:4px;border-radius:26px;background:rgb(255 255 255/.12)}
+.seg button{flex:1;border-radius:22px;font-weight:700}.seg [aria-pressed=true]{background:#fff;color:#1c1420}
+.pr{display:grid;grid-template-columns:58px 12px minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px 0;min-height:44px}
+.pr>i{font-style:normal;font-size:16px;font-variant-numeric:tabular-nums;text-align:end;color:rgb(255 255 255/.82)}
+.pr>u{width:12px;height:12px;border-radius:50%;background:var(--c)}
+.pr b{display:block;font-size:18px;line-height:1.25}.pr small{display:block;font-size:15px;color:rgb(255 255 255/.8)}
+.pr.free b{font-weight:400}
+.pr.past{color:rgb(255 255 255/.72)}.pr.past b{font-weight:400}.pr.past>u{background:none;width:auto;height:auto;margin:0 -3px}.pr.past svg{width:18px;height:18px;display:block;stroke-width:3}
+.pr.now{background:#fff;color:#1c1420;border-radius:18px;margin:4px -12px;padding:12px}.pr.now>i,.pr.now small{color:#4a4050}.pr.now em{font-style:normal;font-weight:700;font-size:15px}
+.wd{border-bottom:1px solid rgb(255 255 255/.14)}
+.wd>button{display:grid;grid-template-columns:58px minmax(0,1fr) 22px;gap:12px;align-items:center;width:100%;text-align:start;padding:13px 0}
+.wd strong{font-size:18px}.wd strong small{display:block;font-size:14px;font-weight:400;color:rgb(255 255 255/.8)}
+.wd span{font-size:16px;line-height:1.35}.wd span b{display:block;font-size:17px}
+.wd svg{transition:transform .25s}.wd [aria-expanded=true] svg{transform:rotate(90deg)}
+.wd.today strong{color:var(--pop)}
+.wd>div{padding-bottom:12px}
 .week{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
 .week button{width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:rgb(255 255 255/.12)}.week button:disabled{opacity:.35}
 #chips{display:flex;gap:8px;overflow-x:auto;margin:14px -22px 0;padding:4px 22px;scrollbar-width:none}#chips::-webkit-scrollbar{display:none}
@@ -186,6 +205,14 @@ dialog p{font-size:16px;color:rgb(255 255 255/.82)}
   <p id="gi"></p><ul id="list"></ul><ol id="how"></ol>
   <div id="rest" role="timer" hidden><span id="rt"></span><button id="rx">Skip rest</button></div>
   <button class="main" id="gclose">Close</button>
+</dialog>
+
+<dialog id="pl" aria-labelledby="ph">
+  <div class="grab"><h2 id="ph">Plan</h2></div>
+  <div class="seg" role="group" aria-label="Show"><button id="pday">Today</button><button id="pweek">This week</button></div>
+  <p id="pnote"></p>
+  <div id="pbody"></div>
+  <button class="main" id="pclose">Close</button>
 </dialog>
 
 <dialog id="jr" aria-labelledby="jh">
@@ -588,6 +615,60 @@ function restTick(){
 $('rx').onclick=()=>{s.rest=null;save(K,s);restTick()};
 setInterval(()=>{if($('gym').open)restTick()},500);
 $('gclose').onclick=()=>$('gym').close();
+
+/* ---------- The plan: look only. It runs the real planner forward, so it always matches the cards. ---------- */
+const HUE={fitness:'#ff8a4c',work:'#5cc8cc',hobby:'#d794f2',free:'#93d38c',night:'#a3acff'};
+function forecast(now,dow,from){
+  const f={...structuredClone(from),work:null}, rows=[];
+  for(let n=0;n<60;n++){
+    const v=pick(now,dow,f,cfg); if(v.id==='bed'){now=BED;continue}
+    if(v.id==='sleep'&&now<UP&&!f.up){now=UP;f.up=true;continue}
+    const start=v.start??now, end=Math.max(v.end,now);
+    rows.push({id:v.id,k:v.k,t:v.t,start,sub:v.id==='gym'?`${v.sub}, ${lifts(dow).length} exercises`:v.id==='batch'?`${v.days} days’ worth`:''});
+    if(v.id==='free'&&n&&(end-start<15||rows.findLast(x=>x.id==='free'&&x!==rows.at(-1))?.t===v.t))rows.pop();   // one row per stretch of free time
+    if(v.id==='sleep')break;
+    if(v.id!=='free'){f.done[v.id]='done';if(v.meal)f.meal=end;if(v.brk)f.brk=end}
+    f.pull=null;f.cur=null;now=v.id==='free'?Math.max(end,now+1):end;
+  }
+  return rows;
+}
+function planRow(x,cls){
+  const d=el('div',null,'pr '+(cls||'')+(x.k==='free'?' free':'')), u=el('u'), b=el('div');
+  if(cls==='past')u.innerHTML='<svg class="i" viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg>';else u.style.setProperty('--c',HUE[x.k]);
+  b.append(el('b',x.t));if(x.sub)b.append(el('small',x.sub));
+  d.append(el('i',say(x.start)),u,b);if(cls==='now')d.append(el('em','Now'));return d;
+}
+let planWeek=false; const opened=new Set();
+function plan(){
+  const c=clock(), out=[];
+  $('pday').setAttribute('aria-pressed',!planWeek);$('pweek').setAttribute('aria-pressed',planWeek);
+  if(!planWeek){
+    $('pnote').textContent=`${fmt(c.d,{weekday:'long',month:'long',day:'numeric'})}. If you start late or finish early, this shifts by itself.`;
+    log.filter(e=>e.key===c.key).sort((x,y)=>x.at-y.at).forEach(e=>{const t=new Date(e.at);out.push(planRow({t:e.t,sub:e.sub||'',start:t.getHours()*60+t.getMinutes()},'past'))});
+    if(s.work!=null)out.push(planRow({k:'work',t:'Work',start:s.work,sub:'Then the day goes on, roughly like this'},'now'));
+    const open=(chores[c.key]||[]).filter(x=>!x.ok); let told=false;
+    forecast(c.now,c.dow,s).forEach((x,i)=>{
+      if(open.length&&!told&&x.id==='free'&&x.start>=T(8,30)){told=true;x.sub=`Chores: ${open.map(o=>o.t).join(', ')}`}
+      out.push(planRow(x,i===0&&s.work==null&&x.id===shown.id?'now':''))});
+  }else{
+    const m=new Date(c.d.getFullYear(),c.d.getMonth(),c.d.getDate()-(c.d.getDay()+6)%7);
+    $('pnote').textContent='Every day: project at 8:30, chili at 11:30 and 6:00, math and physics after lunch, bed at 10:00. Tap a day to see all of it.';
+    for(let i=0;i<7;i++){
+      const d=new Date(m.getFullYear(),m.getMonth(),m.getDate()+i), w=d.getDay(), box=el('div',null,'wd'+(keyOf(d)===c.key?' today':'')), b=el('button'), day=el('strong',fmt(d,{weekday:'short'})), what=el('span'), list=el('div');
+      const more=[[1,3,5].includes(w)&&'Calisthenics in the afternoon',w===4&&`Soccer at ${say(cfg.soccer)} p.m.`,(w===0||w===4)&&'Cook chili',w===0&&'Sunday setup and Costco',w===6&&'Go out in the afternoon'].filter(Boolean);
+      day.append(el('small',keyOf(d)===c.key?'Today':fmt(d,{month:'short',day:'numeric'})));
+      what.append(el('b',SPLIT[w]?SPLIT[w][1]:'No gym'),more.join(', '));
+      b.append(day,what);b.insertAdjacentHTML('beforeend','<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
+      const show=()=>{const on=opened.has(i);b.setAttribute('aria-expanded',on);list.hidden=!on;list.replaceChildren(...(on?forecast(UP,w,fresh('')).map(x=>planRow(x)):[]))};
+      b.onclick=()=>{opened.has(i)?opened.delete(i):opened.add(i);show()};show();box.append(b,list);out.push(box);
+    }
+  }
+  $('pbody').replaceChildren(...out);
+}
+$('popen').onclick=()=>{draw();planWeek=false;opened.clear();plan();$('pl').showModal();$('pbody').querySelector('.now')?.scrollIntoView({block:'center'})};
+$('pday').onclick=()=>{planWeek=false;plan();$('pl').scrollTop=0};
+$('pweek').onclick=()=>{planWeek=true;plan();$('pl').scrollTop=0};
+$('pclose').onclick=()=>$('pl').close();
 
 /* ---------- Journal ---------- */
 let weekBack=0, filt='All';
